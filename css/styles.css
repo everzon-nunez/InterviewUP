@@ -1302,6 +1302,95 @@ progress::-moz-progress-bar {
   min-height: 5.5rem;
 }
 
+.ejemplo-seleccion {
+  margin-block: 1rem;
+  padding: 1rem;
+  background: var(--superficie-secundaria);
+}
+
+#vista-ejemplo-relevante {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lista-recomendaciones-virtuales {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.modalidad-respuesta {
+  display: grid;
+  gap: 0.65rem;
+  min-inline-size: 0;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.modalidad-respuesta legend {
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+.controles-dictado {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-pequeno);
+  background: var(--superficie-secundaria);
+}
+
+.controles-dictado .acciones-formulario {
+  margin-top: 0;
+}
+
+.glosario-definicion {
+  min-height: 3rem;
+  margin-top: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-left: 3px solid var(--azul);
+  border-radius: var(--radio-pequeno);
+  background: var(--superficie-secundaria);
+  color: var(--texto-secundario);
+}
+
+.lista-reportes-registrados {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.reporte-registrado {
+  padding: 0.75rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-pequeno);
+  overflow-wrap: anywhere;
+}
+
+.reporte-registrado p + p {
+  margin-top: 0.35rem;
+}
+
+#dialogo-reporte-pregunta {
+  width: min(92vw, 38rem);
+}
+
+#texto-pregunta-reporte {
+  padding: 0.9rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-pequeno);
+  background: var(--superficie-secundaria);
+  color: var(--texto);
+}
+
+#formulario-reporte-pregunta {
+  display: grid;
+  gap: 1rem;
+}
+
 .lista-respuestas-sesion {
   margin-top: 1rem;
 }
@@ -2353,6 +2442,46 @@ progress::-moz-progress-bar {
 #acceso form { margin-top: 1.25rem; gap: .85rem; }
 #acceso label[hidden], #acceso-mensaje:empty { display: none; }
 #acceso label:not([hidden]):has([type="checkbox"]) { display: flex; align-items: start; }
+
+/* Pantalla de carga durante la preparación y finalización de una práctica */
+.pantalla-carga {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 55%);
+}
+
+.pantalla-carga__tarjeta {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  min-width: 230px;
+  padding: 2rem;
+  border-radius: var(--radio-grande);
+  background: var(--superficie);
+  color: var(--texto);
+  box-shadow: var(--sombra-elevada);
+}
+
+.pantalla-carga__spinner {
+  width: 46px;
+  height: 46px;
+  border: 5px solid var(--azul-suave);
+  border-top-color: var(--azul);
+  border-radius: 50%;
+  animation: girar-carga 0.8s linear infinite;
+}
+
+@keyframes girar-carga {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pantalla-carga__spinner { animation-duration: 1.8s; }
+}
 #acceso input:not([type="checkbox"]), #acceso button, #cerrar-sesion {
   min-height: 2.75rem;
   padding: .5rem .8rem;
@@ -2469,4 +2598,57 @@ progress::-moz-progress-bar {
 
 [data-tema="oscuro"] .etiqueta--pendiente {
   background: var(--naranja-suave);
+}
+.visualizador-voz {
+  --escala-microfono: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  min-height: 5rem;
+  margin: 1rem 0;
+}
+
+.visualizador-voz[hidden] {
+  display: none;
+}
+
+.visualizador-voz__microfono {
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--azul-suave);
+  font-size: 1.75rem;
+  transform: scale(var(--escala-microfono));
+  transition: transform 80ms ease-out;
+}
+
+.visualizador-voz__ondas {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 2.5rem;
+}
+
+.onda-voz {
+  width: 0.25rem;
+  height: var(--altura-onda, 6px);
+  border-radius: 999px;
+  background: var(--azul);
+  transition: height 80ms ease-out;
+}
+
+#visualizador-voz[data-escuchando="true"]
+.visualizador-voz__microfono {
+  box-shadow: 0 0 0 0.4rem var(--azul-suave);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visualizador-voz__microfono,
+  .onda-voz {
+    transition: none;
+  }
 }
