@@ -6,10 +6,6 @@
   <meta name="description" content="InterviewUP: practica entrevistas laborales, organiza tus respuestas y revisa tu progreso.">
   <meta name="theme-color" content="#2563eb">
   <title>InterviewUP | Practica tu próxima entrevista</title>
-  <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
- <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
-
   <link rel="stylesheet" href="./css/styles.css">
   <script src="./js/main.js" defer></script>
 </head>
@@ -354,7 +350,7 @@
               <div><dt>Puesto</dt><dd id="resumen-puesto">Sin seleccionar</dd></div>
               <div><dt>Contexto</dt><dd id="resumen-contexto">Sin seleccionar</dd></div>
               <div><dt>Tema</dt><dd id="resumen-tema">Sin seleccionar</dd></div>
-              <div><dt>Modalidad</dt><dd>Texto</dd></div>
+              <div><dt>Modalidad</dt><dd>Escrita u oral</dd></div>
               <div><dt>Preguntas</dt><dd id="resumen-cantidad">5</dd></div>
               <div><dt>Duración estimada</dt><dd id="resumen-duracion">Por calcular</dd></div>
             </dl>
@@ -394,6 +390,9 @@
           <h2>Información para preparar tus respuestas</h2>
           <p class="texto-secundario">
             Registra únicamente la información que desees utilizar en tus prácticas. Se guardará en este navegador.
+          </p>
+          <p class="campo__ayuda">
+            Si registras varios cursos, proyectos o experiencias en un mismo campo, escribe cada ejemplo en una línea distinta para poder seleccionarlo durante la práctica.
           </p>
           <div class="campo" id="campo-nombre">
             <label for="nombre">Nombre o alias</label>
@@ -512,12 +511,26 @@
             <div><dt>Preparación inicial</dt><dd id="sesion-autoevaluacion">—</dd></div>
             <div><dt>Tema</dt><dd id="sesion-tema">—</dd></div>
             <div><dt>Preguntas</dt><dd id="sesion-cantidad">—</dd></div>
-            <div><dt>Modalidad</dt><dd>Texto</dd></div>
+            <div><dt>Modalidad</dt><dd>Escrita u oral</dd></div>
           </dl>
           <details class="acordeon">
             <summary>Consultar mis experiencias</summary>
             <div id="experiencias-sesion"><p>Todavía no has registrado experiencias.</p></div>
           </details>
+          <section class="tarjeta ejemplo-seleccion" aria-labelledby="titulo-ejemplo-seleccion">
+            <h3 id="titulo-ejemplo-seleccion">Elegir un ejemplo para responder</h3>
+            <p class="texto-secundario">Selecciona el ejemplo de tu perfil que mejor se relacione con esta pregunta.</p>
+            <div class="campo">
+              <label for="ejemplo-relevante">Ejemplo disponible</label>
+              <select id="ejemplo-relevante" name="ejemploRelevante">
+                <option value="">Selecciona un ejemplo</option>
+              </select>
+            </div>
+            <p id="vista-ejemplo-relevante" class="texto-secundario" aria-live="polite">Registra estudios, proyectos o experiencias para elegir un ejemplo.</p>
+            <button class="boton boton--secundario" id="usar-ejemplo-relevante" type="button" disabled>
+              Agregar a mi respuesta
+            </button>
+          </section>
           <button class="boton boton--texto" type="button" data-abrir-guia>Guía para responder</button>
         </aside>
 
@@ -556,6 +569,45 @@
           </section>
 
           <form class="tarjeta formulario-respuesta" id="formulario-respuesta">
+            <fieldset class="campo modalidad-respuesta" aria-describedby="ayuda-modalidad">
+              <legend>¿Cómo quieres responder?</legend>
+              <label class="opcion">
+                <input type="radio" name="modalidadRespuesta" value="escrita" checked>
+                <span>Escrita</span>
+              </label>
+              <label class="opcion">
+                <input type="radio" name="modalidadRespuesta" value="oral">
+                <span>Oral con transcripción</span>
+              </label>
+              <p class="campo__ayuda" id="ayuda-modalidad">
+                En la modalidad oral, el navegador solicitará permiso para usar el micrófono.
+                InterviewUP guarda solo la transcripción, no el audio. El audio puede procesarse según el navegador y su servicio de voz; la función puede requerir conexión.
+              </p>
+            </fieldset>
+            <div class="controles-dictado" id="controles-dictado" hidden>
+              <div class="acciones-formulario">
+                <button class="boton boton--secundario" id="iniciar-dictado" type="button" disabled>Iniciar dictado</button>
+                <button class="boton boton--secundario" id="detener-dictado" type="button" disabled>Detener dictado</button>
+              </div>
+              <div id="visualizador-voz" class="visualizador-voz" hidden aria-hidden="true">
+                <span class="visualizador-voz__microfono">🎙️</span>
+
+                <div class="visualizador-voz__ondas">
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                  <span class="onda-voz"></span>
+                </div>
+              </div>
+              <p class="texto-secundario" id="estado-dictado" role="status" aria-live="polite">
+                Comienza la respuesta antes de activar el micrófono.
+              </p>
+            </div>
             <div class="campo">
               <label for="respuesta-actual">Tu respuesta</label>
               <textarea id="respuesta-actual" name="respuesta" rows="9" maxlength="4000"
@@ -610,6 +662,9 @@
                 Siguiente pregunta <span aria-hidden="true">→</span>
               </button>
             </div>
+            <button class="boton boton--texto" id="reportar-pregunta" type="button">
+              Reportar esta pregunta
+            </button>
           </form>
 
           <section class="tarjeta" aria-labelledby="titulo-respuestas-sesion">
@@ -637,6 +692,7 @@
             <summary>¿Cómo se generan las recomendaciones?</summary>
             <div id="criterios-analisis">
               <p>Se aplican reglas de revisión según el tipo de pregunta.</p>
+              <p>La claridad y las señales de seguridad se estiman en el texto mediante el orden de las ideas, acciones directas y expresiones de duda. No se analizan el tono, la voz ni el estado emocional.</p>
               <p>Cada recomendación indica el criterio utilizado y qué aspecto puedes desarrollar.</p>
             </div>
           </details>
@@ -711,7 +767,7 @@
         <section class="tarjeta" aria-labelledby="titulo-criterios-resultados">
           <h2 id="titulo-criterios-resultados">Criterios y alcance de la revisión</h2>
           <div id="resultado-criterios"></div>
-          <p>La revisión utiliza reglas de práctica. La exactitud técnica de una respuesta requiere una revisión adicional.</p>
+          <p>La revisión utiliza reglas de práctica. La claridad y la seguridad son estimaciones basadas en el texto; no miden emociones. La exactitud técnica requiere una revisión adicional.</p>
         </section>
 
         <form class="tarjeta" id="formulario-autoevaluacion-final">
@@ -981,6 +1037,14 @@
         </details>
 
         <details class="acordeon">
+          <summary>¿Cómo funciona la respuesta oral?</summary>
+          <p>
+            Selecciona “Oral con transcripción”, comienza a responder y activa el dictado. El navegador te pedirá permiso para el micrófono.
+            Revisa y edita el texto reconocido antes de guardarlo. InterviewUP guarda la transcripción, no el audio. El procesamiento del audio depende del navegador y su servicio de voz.
+          </p>
+        </details>
+
+        <details class="acordeon">
           <summary>¿Cómo guardo una práctica pendiente?</summary>
           <p>Durante la simulación, selecciona “Guardar práctica pendiente” o “Guardar y salir”. Podrás continuar desde “Mis prácticas”.</p>
         </details>
@@ -1015,6 +1079,37 @@
             En los grupos de opciones, utiliza las flechas para cambiar la selección.
           </p>
         </details>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="titulo-guia-entrevista-virtual">
+        <h2 id="titulo-guia-entrevista-virtual">Recomendaciones para entrevistas virtuales</h2>
+        <p>Antes de conectarte, revisa estos puntos para que puedas concentrarte en la conversación.</p>
+        <ul class="lista-recomendaciones-virtuales">
+          <li>Prueba tu conexión, cámara, micrófono y batería con anticipación.</li>
+          <li>Busca un lugar tranquilo, con buena iluminación y un fondo ordenado.</li>
+          <li>Coloca la cámara a la altura de tus ojos y mira hacia ella al responder.</li>
+          <li>Ten cerca tu CV, la información del puesto y algunas preguntas para el entrevistador.</li>
+          <li>Ingresa unos minutos antes y avisa si tienes un problema técnico.</li>
+        </ul>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="titulo-glosario">
+        <h2 id="titulo-glosario">Glosario de términos de entrevista</h2>
+        <div class="campo">
+          <label for="glosario-termino">Selecciona un término para ver su definición</label>
+          <select id="glosario-termino">
+            <option value="">Elige un término</option>
+          </select>
+        </div>
+        <p id="glosario-definicion" class="glosario-definicion" role="status" aria-live="polite">
+          Selecciona un término del glosario.
+        </p>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="titulo-reportes-registrados">
+        <h2 id="titulo-reportes-registrados">Reportes registrados en este navegador</h2>
+        <p id="resumen-reportes" class="texto-secundario" role="status" aria-live="polite"></p>
+        <ul id="lista-reportes-registrados" class="lista-reportes-registrados"></ul>
       </section>
     </section>
   </main>
@@ -1058,6 +1153,44 @@
     </p>
     <form method="dialog" class="dialogo__acciones">
       <button class="boton boton--primario" type="submit">Entendido</button>
+    </form>
+  </dialog>
+
+  <!-- Reporte de pregunta -->
+  <dialog class="dialogo" id="dialogo-reporte-pregunta" aria-labelledby="titulo-reporte-pregunta">
+    <div class="dialogo__cabecera">
+      <h2 id="titulo-reporte-pregunta">Reportar una pregunta</h2>
+      <form method="dialog">
+        <button class="boton boton--icono" type="submit" aria-label="Cerrar reporte"><span aria-hidden="true">×</span></button>
+      </form>
+    </div>
+    <p id="texto-pregunta-reporte" class="texto-secundario"></p>
+    <form id="formulario-reporte-pregunta">
+      <div class="campo">
+        <label for="motivo-reporte">¿Qué problema encontraste?</label>
+        <select id="motivo-reporte" name="motivo" required>
+          <option value="">Selecciona un motivo</option>
+          <option value="La pregunta tiene un error de redacción">Error de redacción</option>
+          <option value="La pregunta no se relaciona con el puesto">No se relaciona con el puesto</option>
+          <option value="La pregunta es confusa o incompleta">Es confusa o está incompleta</option>
+          <option value="La pregunta contiene información incorrecta">Contiene información incorrecta</option>
+          <option value="Otro problema">Otro</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="detalle-reporte">Más detalles (opcional)</label>
+        <textarea id="detalle-reporte" name="detalle" rows="4" maxlength="1000"
+                  placeholder="Describe brevemente el problema."></textarea>
+      </div>
+      <p class="texto-secundario">
+        Al registrar el reporte, se guardará en este navegador y se intentará abrir un borrador de correo.
+        Revisa el destinatario y envíalo desde tu aplicación de correo; InterviewUP no lo envía automáticamente.
+      </p>
+      <div class="dialogo__acciones">
+        <button class="boton boton--secundario" type="button" id="cancelar-reporte-pregunta">Cancelar</button>
+        <button class="boton boton--primario" type="submit">Registrar reporte</button>
+      </div>
+      <p id="estado-reporte-pregunta" class="texto-secundario" role="status"></p>
     </form>
   </dialog>
 
@@ -1127,5 +1260,12 @@
   </div>
 
 </dialog>
+  <div id="pantalla-carga" class="pantalla-carga" role="status"
+       aria-live="polite" aria-label="Cargando" hidden>
+    <div class="pantalla-carga__tarjeta">
+      <span class="pantalla-carga__spinner" aria-hidden="true"></span>
+      <p id="mensaje-carga">Cargando…</p>
+    </div>
+  </div>
 </body>
 </html>
