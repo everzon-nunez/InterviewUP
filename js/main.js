@@ -181,6 +181,8 @@
   const SEGUNDOS_PENSAR = 30;
   const SEGUNDOS_RESPONDER = 120;
   const POR_PAGINA = 12;
+  // Agregar aquí el correo del equipo para completar automáticamente el destinatario.
+  const CORREO_REPORTES = "";
 
   const PUESTOS = {
     "desarrollador-junior": "Desarrollador Junior",
@@ -234,13 +236,26 @@
   const CRITERIOS = {
     organizacion: "Organización explícita",
     star: "Apartados STAR completados",
-    desarrollo: "Desarrollo del texto"
+    desarrollo: "Desarrollo del texto",
+    claridad: "Claridad de la respuesta",
+    seguridad: "Seguridad al comunicar"
   };
 
   const GUIAS = {
     practicas: "Prepara un ejemplo de un curso o proyecto y explica qué parte desarrollaste tú.",
     "primer-empleo": "Elige una experiencia que demuestre una habilidad del puesto.",
     "con-experiencia": "Prepara un logro laboral y explica cómo comprobaste el resultado."
+  };
+
+  const GLOSARIO = {
+    "Entrevista laboral": "Conversación para conocer la experiencia, las habilidades y la motivación de una persona postulante.",
+    "Método STAR": "Forma de ordenar una respuesta en Situación, Tarea, Acción y Resultado.",
+    "Competencia": "Conocimiento o habilidad que se aplica para realizar una tarea o resolver una situación.",
+    "Pregunta situacional": "Pregunta que plantea un caso hipotético y pide explicar cómo se actuaría.",
+    "Pregunta técnica": "Pregunta que revisa conocimientos o procedimientos relacionados con el puesto.",
+    "Retroalimentación": "Comentarios que ayudan a reconocer aciertos y aspectos que se pueden mejorar.",
+    "Transcripción": "Texto generado a partir de una respuesta oral. Conviene revisarlo y corregir posibles errores del reconocimiento.",
+    "Competencias transferibles": "Habilidades aprendidas en estudios, proyectos u otras experiencias que también pueden aplicarse al puesto."
   };
 
   // Cada sesión guarda una copia de sus preguntas para poder reabrirla o repetirla.
@@ -547,6 +562,15 @@
   let relojId = null;
   let ultimoPulso = null;
   let guardadoId = null;
+  let preguntaParaReportar = null;
+  let reconocimientoVoz = null;
+  let dictando = false;
+  let textoBaseDictado = "";
+  let textoDictadoFinal = "";
+  let errorDictado = "";
+  let flujoMicrofono = null;
+  let contextoAudio = null;
+  let frameMedidor = null;
 
   const progreso = {
     resultados: "Mis resultados",
@@ -575,10 +599,33 @@
     $("navegacion-principal").classList.remove("navegacion--abierta");
   }
 
+  function mostrarCarga(mensajeCarga, accion) {
+    const pantalla = $("pantalla-carga");
+    const textoCarga = $("mensaje-carga");
+
+    if (!pantalla || !textoCarga) {
+      console.error("No se encontró la pantalla de carga en el HTML.");
+      accion();
+      return;
+    }
+
+    textoCarga.textContent = mensajeCarga;
+    pantalla.hidden = false;
+    pantalla.setAttribute("aria-busy", "true");
+
+    window.setTimeout(() => {
+      pantalla.hidden = true;
+      pantalla.removeAttribute("aria-busy");
+      accion();
+    }, 900);
+  }
+
   function navegar(destino, registrar = true) {
     if (!$(destino)?.matches("[data-vista]")) destino = "inicio";
     if (destino === "simulacion" && activa?.estado !== "pendiente") destino = "configuracion";
     if (destino === "preparacion" && !preparada) destino = "configuracion";
+
+    if (vista === "simulacion" && destino !== vista) detenerDictado();
 
     if (vista === "simulacion" && activa && destino !== vista && !pausarYGuardar()) {
       iniciarReloj();
@@ -614,6 +661,7 @@
     }
     if (destino === "historial") renderHistorial();
     if (destino === "resultados") renderResultados();
+    if (destino === "ayuda") renderReportes();
     if (destino === "banco") renderBanco();
     if (destino === "comparacion") renderSelectoresComparacion();
 
@@ -660,6 +708,85 @@
 
   todos("[data-abrir-guia]").forEach((control) => {
     control.addEventListener("click", () => $("dialogo-guia").showModal());
+  });
+
+  function abrirReporte(pregunta, sesion = activa) {
+    if (!pregunta) return;
+    preguntaParaReportar = {
+      pregunta,
+      puesto: sesion?.configuracion?.puesto || "",
+      sesionId: sesion?.id || null
+    };
+    texto("texto-pregunta-reporte", pregunta.texto);
+    $("formulario-reporte-pregunta").reset();
+    texto("estado-reporte-pregunta", "");
+    $("dialogo-reporte-pregunta").showModal();
+    $("motivo-reporte").focus();
+  }
+
+  function renderReportes() {
+    const panel = $("lista-reportes-registrados");
+    if (!panel) return;
+    const reportes = (Array.isArray(datos.reportes) ? datos.reportes : [])
+      .slice(-5).reverse();
+    panel.replaceChildren();
+    texto("resumen-reportes", reportes.length
+      ? `Mostrando ${reportes.length} reporte${reportes.length === 1 ? "" : "s"} reciente${reportes.length === 1 ? "" : "s"}. Se conservan en este navegador.`
+      : "Todavía no has registrado reportes.");
+    for (const reporte of reportes) {
+      const fila = elemento("li", "", "reporte-registrado");
+      fila.append(
+        elemento("strong", `${reporte.motivo || "Reporte"} · ${fecha(reporte.fecha)}`),
+        elemento("p", reporte.pregunta || "Pregunta no disponible."),
+        elemento("p", reporte.detalle || "Sin detalle adicional.", "texto-secundario")
+      );
+      panel.append(fila);
+    }
+  }
+
+  $("reportar-pregunta").addEventListener("click", () => abrirReporte(preguntaActual()));
+
+  $("cancelar-reporte-pregunta").addEventListener("click", () => {
+    $("dialogo-reporte-pregunta").close();
+  });
+
+  $("formulario-reporte-pregunta").addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    if (!preguntaParaReportar || !evento.currentTarget.reportValidity()) return;
+    const motivo = $("motivo-reporte").value;
+    const detalle = $("detalle-reporte").value.trim();
+    const reporte = {
+      id: globalThis.crypto?.randomUUID?.() || `reporte-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      preguntaId: preguntaParaReportar.pregunta.id || "sin-id",
+      pregunta: preguntaParaReportar.pregunta.texto,
+      puesto: preguntaParaReportar.puesto,
+      sesionId: preguntaParaReportar.sesionId,
+      motivo,
+      detalle,
+      fecha: ahora()
+    };
+    const reportes = Array.isArray(datos.reportes) ? datos.reportes : [];
+    if (!guardar({ ...datos, reportes: [...reportes.slice(-99), reporte] })) {
+      texto("estado-reporte-pregunta", "No se pudo guardar el reporte. Revisa el aviso de almacenamiento e inténtalo de nuevo.");
+      return;
+    }
+
+    const cuerpo = [
+      "Reporte de pregunta de InterviewUP",
+      `Puesto: ${PUESTOS[reporte.puesto] || "No disponible"}`,
+      `Pregunta: ${reporte.pregunta}`,
+      `Motivo: ${motivo}`,
+      `Detalle: ${detalle || "Sin detalle adicional."}`,
+      `Fecha: ${new Date(reporte.fecha).toLocaleString("es-PE")}`
+    ].join("\n\n");
+    const asunto = encodeURIComponent("Reporte de pregunta de InterviewUP");
+    const mensajeCorreo = encodeURIComponent(cuerpo);
+    const destino = CORREO_REPORTES.trim();
+    $("dialogo-reporte-pregunta").close();
+    window.location.href = `mailto:${destino}?subject=${asunto}&body=${mensajeCorreo}`;
+    notificar("Reporte registrado en este navegador. Si se abrió un borrador de correo, revísalo y envíalo para comunicarlo al equipo.");
+    preguntaParaReportar = null;
+    renderReportes();
   });
 
   // Perfil y configuración
@@ -880,7 +1007,7 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     if (!persistir(sesion)) return;
     activa = sesion;
     preparada = null;
-    navegar("simulacion");
+    mostrarCarga("Preparando tu simulación…", () => navegar("simulacion"));
   });
 
   // Simulación, temporizador y borradores
@@ -894,11 +1021,18 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
 
   function leerEditor() {
     const star = Object.fromEntries(Object.keys(STAR).map((c) => [c, $(`star-${c}`).value]));
-    return { texto: $("respuesta-actual").value, star };
+    return {
+      texto: $("respuesta-actual").value,
+      star,
+      ejemploId: $("ejemplo-relevante").value,
+      modalidad: modalidadSeleccionada()
+    };
   }
 
   function respuestasIguales(borrador, respuesta) {
     return Boolean(borrador && respuesta && borrador.texto.trim() === respuesta.texto.trim() &&
+      normalizarEjemploId(borrador.ejemploId || "") === normalizarEjemploId(respuesta.ejemploId || "") &&
+      (borrador.modalidad || "escrita") === (respuesta.modalidad || "escrita") &&
       Object.keys(STAR).every((c) => (borrador.star?.[c] || "").trim() === (respuesta.star?.[c] || "").trim()));
   }
 
@@ -915,6 +1049,120 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     return persistir(activa);
   }
 
+  function modalidadSeleccionada() {
+    return $("formulario-respuesta").elements.modalidadRespuesta.value || "escrita";
+  }
+
+  function actualizarControlesDictado(actualizarEstado = true) {
+    const oral = modalidadSeleccionada() === "oral";
+    const Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const contextoSeguro = window.isSecureContext || ["localhost", "127.0.0.1"].includes(location.hostname);
+    $("controles-dictado").hidden = !oral;
+    $("iniciar-dictado").disabled = !oral || !Reconocimiento || !contextoSeguro ||
+      !activa || activa.reloj.fase === "pensar" || dictando;
+    $("detener-dictado").disabled = !dictando;
+    todos('input[name="modalidadRespuesta"]').forEach((control) => { control.disabled = dictando; });
+
+    if (!actualizarEstado || !oral || dictando) return;
+    const estado = !contextoSeguro
+      ? "El dictado requiere HTTPS o localhost. Puedes continuar en modalidad escrita."
+      : !Reconocimiento
+        ? "Este navegador no ofrece reconocimiento de voz. Usa un navegador compatible o elige modalidad escrita."
+        : !activa || activa.reloj.fase === "pensar"
+          ? "Comienza la respuesta antes de activar el micrófono."
+          : "Al iniciar, el navegador pedirá permiso para usar el micrófono.";
+    texto("estado-dictado", estado);
+  }
+  async function iniciarMedidorVoz() {
+    const visualizador = $("visualizador-voz");
+    const ClaseAudioContexto = window.AudioContext || window.webkitAudioContext;
+
+    if (!navigator.mediaDevices?.getUserMedia || !ClaseAudioContexto) return;
+
+    try {
+      flujoMicrofono = await navigator.mediaDevices.getUserMedia({ audio: true });
+      contextoAudio = new ClaseAudioContexto();
+
+      if (contextoAudio.state === "suspended") {
+        await contextoAudio.resume();
+      }
+
+      const fuente = contextoAudio.createMediaStreamSource(flujoMicrofono);
+      const analizador = contextoAudio.createAnalyser();
+      analizador.fftSize = 256;
+      fuente.connect(analizador);
+
+      const frecuencias = new Uint8Array(analizador.frequencyBinCount);
+      const tiempo = new Uint8Array(analizador.fftSize);
+      const ondas = [...visualizador.querySelectorAll(".onda-voz")];
+
+      visualizador.hidden = false;
+
+      function actualizarMedidor() {
+        analizador.getByteFrequencyData(frecuencias);
+        analizador.getByteTimeDomainData(tiempo);
+
+        const paso = Math.max(1, Math.floor(frecuencias.length / ondas.length));
+
+        ondas.forEach((onda, indice) => {
+          const valor = frecuencias[Math.min(indice * paso, frecuencias.length - 1)] / 255;
+          const altura = 5 + valor * 27;
+          onda.style.setProperty("--altura-onda", `${altura}px`);
+        });
+
+        const rms = Math.sqrt(
+          tiempo.reduce((suma, muestra) => suma + (muestra - 128) ** 2, 0) / tiempo.length
+        ) / 128;
+
+        const escala = 1 + Math.min(rms * 1.5, 0.3);
+        visualizador.style.setProperty("--escala-microfono", escala.toFixed(2));
+
+        frameMedidor = requestAnimationFrame(actualizarMedidor);
+      }
+
+      actualizarMedidor();
+    } catch (error) {
+      detenerMedidorVoz();
+      console.warn("No se pudo activar el medidor visual del micrófono.", error);
+    }
+  }
+
+  function detenerMedidorVoz() {
+    if (frameMedidor) {
+      cancelAnimationFrame(frameMedidor);
+      frameMedidor = null;
+    }
+
+    flujoMicrofono?.getTracks().forEach((pista) => pista.stop());
+    flujoMicrofono = null;
+
+    if (contextoAudio && contextoAudio.state !== "closed") {
+      contextoAudio.close().catch(() => {});
+    }
+    contextoAudio = null;
+
+    const visualizador = $("visualizador-voz");
+    visualizador.hidden = true;
+    visualizador.removeAttribute("data-escuchando");
+    visualizador.style.setProperty("--escala-microfono", "1");
+
+    visualizador.querySelectorAll(".onda-voz").forEach((onda) => {
+      onda.style.setProperty("--altura-onda", "6px");
+    });
+  }
+
+  function detenerDictado() {
+    if (!reconocimientoVoz) return;
+    try {
+      reconocimientoVoz.stop();
+    } catch {
+      reconocimientoVoz = null;
+      dictando = false;
+      $("respuesta-actual").readOnly = false;
+      actualizarControlesDictado(false);
+    }
+  }
+
   function botonesSesion() {
     const respuesta = respuestaDe(activa, preguntaActual());
     const editable = activa.reloj.fase !== "pensar";
@@ -922,8 +1170,10 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     $("respuesta-actual").disabled = !editable;
     Object.keys(STAR).forEach((c) => { $(`star-${c}`).disabled = !editable; });
     $("usar-estructura-star").disabled = !editable;
+    $("usar-ejemplo-relevante").disabled = !editable || !$("ejemplo-relevante").value;
     $("guardar-respuesta").disabled = !editable;
     $("siguiente-pregunta").disabled = !respuestasIguales(leerEditor(), respuesta);
+    actualizarControlesDictado(false);
     texto("siguiente-pregunta", activa.indice === activa.preguntas.length - 1
       ? "Revisar finalización" : "Siguiente pregunta →");
     $("finalizar-practica").disabled = activa.respuestas.length !== activa.preguntas.length;
@@ -1004,6 +1254,107 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
   }
 
   $("formulario-respuesta").addEventListener("input", editarBorrador);
+
+  $("formulario-respuesta").addEventListener("change", (evento) => {
+    if (evento.target.name !== "modalidadRespuesta") return;
+    if (dictando) detenerDictado();
+    errorDictado = "";
+    actualizarControlesDictado();
+    editarBorrador();
+  });
+
+  async function iniciarDictado() {
+    const Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const contextoSeguro = window.isSecureContext || ["localhost", "127.0.0.1"].includes(location.hostname);
+    if (!activa || activa.reloj.fase === "pensar") {
+      texto("estado-dictado", "Pulsa “Comenzar a responder” antes de iniciar el dictado.");
+      return;
+    }
+    if (!contextoSeguro || !Reconocimiento) {
+      actualizarControlesDictado();
+      return;
+    }
+    if (reconocimientoVoz) return;
+
+    try {
+      const reconocimiento = new Reconocimiento();
+      reconocimiento.lang = "es-PE";
+      reconocimiento.continuous = true;
+      reconocimiento.interimResults = true;
+      reconocimiento.maxAlternatives = 1;
+      textoBaseDictado = $("respuesta-actual").value.trim();
+      textoDictadoFinal = "";
+      errorDictado = "";
+      reconocimientoVoz = reconocimiento;
+      reconocimiento.onstart = () => {
+        dictando = true;
+        $("visualizador-voz").dataset.escuchando = "true";
+        $("respuesta-actual").readOnly = true;
+        texto("estado-dictado", "Dictando… Pulsa “Detener dictado” cuando termines.");
+        actualizarControlesDictado(false);
+      };
+      reconocimiento.onresult = (evento) => {
+        let parcial = "";
+        let final = "";
+        for (let i = evento.resultIndex; i < evento.results.length; i += 1) {
+          const frase = evento.results[i][0]?.transcript?.trim();
+          if (!frase) continue;
+          if (evento.results[i].isFinal) final += `${frase} `;
+          else parcial += `${frase} `;
+        }
+        textoDictadoFinal += final;
+        const respuesta = [textoBaseDictado, textoDictadoFinal.trim(), parcial.trim()]
+          .filter(Boolean).join(" ").slice(0, 4000);
+        $("respuesta-actual").value = respuesta;
+        if (final) editarBorrador();
+        if (parcial) texto("estado-dictado", `Reconociendo: ${parcial.trim()}`);
+        if (respuesta.length >= 4000) {
+          errorDictado = "Se alcanzó el límite de 4000 caracteres. Revisa la transcripción.";
+          texto("estado-dictado", errorDictado);
+          detenerDictado();
+        }
+      };
+      reconocimiento.onerror = (evento) => {
+        const mensajes = {
+          "not-allowed": "No se autorizó el micrófono. Puedes cambiar el permiso del navegador o responder por escrito.",
+          "service-not-allowed": "El navegador no permitió el reconocimiento de voz. Puedes responder por escrito.",
+          "no-speech": "No se detectó voz. Comprueba el micrófono e inténtalo de nuevo.",
+          "audio-capture": "No se encontró un micrófono disponible.",
+          network: "El reconocimiento de voz requiere una conexión disponible.",
+          aborted: "El dictado se detuvo. Puedes reanudarlo cuando quieras."
+        };
+        errorDictado = mensajes[evento.error] || "No se pudo completar el dictado. Puedes responder por escrito.";
+        texto("estado-dictado", errorDictado);
+      };
+      reconocimiento.onend = () => {
+        detenerMedidorVoz();
+        if (reconocimientoVoz === reconocimiento) reconocimientoVoz = null;
+        dictando = false;
+        $("respuesta-actual").readOnly = false;
+        if (textoDictadoFinal.trim()) editarBorrador();
+        if (!errorDictado) {
+          texto("estado-dictado", textoDictadoFinal.trim()
+            ? "Dictado finalizado. Revisa y edita la transcripción antes de guardarla."
+            : "Dictado detenido. Puedes intentarlo otra vez o escribir tu respuesta.");
+        } else {
+          texto("estado-dictado", errorDictado);
+        }
+        actualizarControlesDictado(false);
+      };
+      await iniciarMedidorVoz();
+      reconocimiento.start();
+    } catch (error) {
+      reconocimientoVoz = null;
+      dictando = false;
+      $("respuesta-actual").readOnly = false;
+      texto("estado-dictado", "No se pudo iniciar el micrófono. Revisa el permiso del navegador e inténtalo de nuevo.");
+      console.error("No se pudo iniciar el reconocimiento de voz.", error);
+      actualizarControlesDictado(false);
+    }
+  }
+
+  $("iniciar-dictado").addEventListener("click", iniciarDictado);
+  $("detener-dictado").addEventListener("click", detenerDictado);
 
   $("comenzar-respuesta").addEventListener("click", () => {
     if (!activa || activa.reloj.fase !== "pensar") return;
@@ -1100,7 +1451,9 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     $("caso-tecnico").hidden = !p.datos;
     texto("contenido-caso-tecnico", p.datos || "");
     $("respuesta-actual").value = borrador?.texto || "";
+    $("formulario-respuesta").elements.modalidadRespuesta.value = borrador?.modalidad || respuesta?.modalidad || "escrita";
     Object.keys(STAR).forEach((c) => { $(`star-${c}`).value = borrador?.star?.[c] || ""; });
+    cargarEjemplos(borrador?.ejemploId || "");
     texto("contador-palabras", `${palabras($("respuesta-actual").value)} palabras`);
     mensaje("error-respuesta");
     $("respuesta-actual").removeAttribute("aria-invalid");
@@ -1119,8 +1472,77 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     botonesSesion();
   }
 
+  function ejemplosDisponibles() {
+    const categorias = [
+      ["estudios", "Estudios y cursos"],
+      ["proyectos", "Proyectos"],
+      ["experiencias", "Experiencias laborales u otras actividades"]
+    ];
+    return categorias.flatMap(([clave, etiqueta]) =>
+      String(datos.perfil[clave] || "")
+        .split(/\r?\n+/)
+        .map((contenido) => contenido.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+        .filter(Boolean)
+        .map((contenido, indice) => ({
+          id: `${clave}:${indice}`,
+          clave,
+          etiqueta: `${etiqueta} · Ejemplo ${indice + 1}`,
+          contenido
+        }))
+    );
+  }
+
+  function normalizarEjemploId(id = "") {
+    return ["estudios", "proyectos", "experiencias"].includes(id) ? `${id}:0` : id;
+  }
+
+  function cargarEjemplos(seleccionado = "") {
+    const select = $("ejemplo-relevante");
+    const vistaPrevia = $("vista-ejemplo-relevante");
+    const ejemplos = ejemplosDisponibles();
+    const idSeleccionado = normalizarEjemploId(seleccionado);
+
+    select.replaceChildren(new Option("Selecciona un ejemplo", ""));
+    ejemplos.forEach((ejemplo) => select.add(new Option(ejemplo.etiqueta, ejemplo.id)));
+    select.value = ejemplos.some((ejemplo) => ejemplo.id === idSeleccionado) ? idSeleccionado : "";
+    const ejemplo = ejemplos.find((item) => item.id === select.value);
+    vistaPrevia.textContent = ejemplo
+      ? ejemplo.contenido
+      : ejemplos.length
+        ? "Elige un ejemplo para revisar su contenido."
+        : "Registra cada estudio, proyecto o experiencia en una línea de tu perfil para elegirlo aquí.";
+    $("usar-ejemplo-relevante").disabled = !ejemplo || activa.reloj.fase === "pensar";
+  }
+
+  $("ejemplo-relevante").addEventListener("change", () => {
+    if (!activa) return;
+    const ejemplo = ejemplosDisponibles().find((item) => item.id === $("ejemplo-relevante").value);
+    $("vista-ejemplo-relevante").textContent = ejemplo?.contenido ||
+      ($("ejemplo-relevante").value ? "Este ejemplo ya no está disponible. Actualiza tu perfil." : "Elige un ejemplo para revisar su contenido.");
+    $("usar-ejemplo-relevante").disabled = !ejemplo || activa.reloj.fase === "pensar";
+    editarBorrador();
+  });
+
+  $("usar-ejemplo-relevante").addEventListener("click", () => {
+    const ejemplo = ejemplosDisponibles().find((item) => item.id === $("ejemplo-relevante").value);
+    if (!ejemplo || !activa) return;
+    const prefijo = $("respuesta-actual").value.trim() ? "\n\n" : "";
+    const textoEjemplo = `${prefijo}Ejemplo de ${ejemplo.etiqueta}:\n${ejemplo.contenido}`;
+    if ($("respuesta-actual").value.length + textoEjemplo.length > $("respuesta-actual").maxLength) {
+      notificar("Reduce el texto de tu respuesta para poder agregar este ejemplo.");
+      return;
+    }
+    $("respuesta-actual").value += textoEjemplo;
+    editarBorrador();
+    $("respuesta-actual").focus();
+  });
+
   function cambiarPregunta(indice, repetir = false) {
     if (!activa?.preguntas[indice]) return;
+    if (dictando) {
+      notificar("Detén el dictado y espera a que termine la transcripción antes de cambiar de pregunta.");
+      return;
+    }
     detenerReloj();
     if (!guardarBorrador()) { iniciarReloj(); return; }
     const siguiente = copiar(activa);
@@ -1150,7 +1572,23 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     ];
     const presentes = senales.filter(([, patron]) => patron.test(contenido)).map(([nombre]) => nombre);
     const faltantes = senales.map(([nombre]) => nombre).filter((nombre) => !presentes.includes(nombre));
-    const indicadores = [{ clave: "organizacion", valor: presentes.length * 25 }];
+    const palabrasRespuesta = palabras(borrador.texto);
+    const oraciones = borrador.texto.split(/[.!?]+/).filter((parte) => parte.trim().length > 0).length;
+    const conectores = (contenido.match(/\b(primero|despues|luego|ademas|porque|por eso|finalmente|sin embargo)\b/g) || []).length;
+    const claridad = Math.min(100,
+      (palabrasRespuesta >= 20 ? 35 : palabrasRespuesta > 0 ? 20 : 0) +
+      Math.min(oraciones, 3) * 10 + Math.min(conectores, 3) * 10 +
+      (/[.!?]$/.test(borrador.texto.trim()) ? 15 : 0));
+    const accionesDirectas = (contenido.match(/\b(hice|realice|implemente|coordine|organice|analice|revise|verifique|resolvi|propuse|prepare|logre|aprendi|me encargue|tome la iniciativa)\b/g) || []).length;
+    const expresionesDudosas = ["tal vez", "quizas", "supongo", "no estoy seguro", "creo que"]
+      .filter((expresion) => contenido.includes(expresion));
+    const seguridad = Math.min(100, Math.max(0,
+      45 + Math.min(accionesDirectas, 3) * 15 - Math.min(expresionesDudosas.length, 3) * 10));
+    const indicadores = [
+      { clave: "organizacion", valor: presentes.length * 25 },
+      { clave: "claridad", valor: claridad },
+      { clave: "seguridad", valor: seguridad }
+    ];
     const fortalezas = [];
     const mejoras = [];
     const recomendaciones = [];
@@ -1158,6 +1596,14 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
 
     if (presentes.length) fortalezas.push(`Se detectaron señales de ${presentes.join(", ")}.`);
     if (faltantes.length) mejoras.push(`Revisa si explicaste con claridad estos elementos: ${faltantes.join(", ")}.`);
+    if (claridad >= 70) fortalezas.push("Tu respuesta presenta señales de una explicación clara y ordenada.");
+    else recomendaciones.push("Organiza la respuesta en ideas breves y conecta los pasos con palabras como «primero», «después» y «por eso».");
+    if (seguridad >= 70) fortalezas.push("Usas expresiones directas para explicar tus acciones.");
+    else recomendaciones.push("Explica qué hiciste y qué decisión tomaste usando acciones concretas.");
+    if (expresionesDudosas.length) {
+      mejoras.push(`Se encontraron expresiones que podrían comunicar duda: ${expresionesDudosas.map((x) => `«${x}»`).join(", ")}.`);
+      recomendaciones.push("Si reflejan tu experiencia, reemplázalas por lo que sí sabes, decidiste o hiciste; si expresan una duda real, explica cómo la resolverías.");
+    }
 
     if (["personal", "situacional"].includes(pregunta.tipo)) {
       const limpiar = (v) => normalizar(v.trim()).replace(/\s+/g, " ");
@@ -1177,7 +1623,8 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
       recomendaciones.push("Contrasta la exactitud técnica con tus materiales de estudio.");
     }
     return {
-      versionReglas: 2, puntuacion: promedio(indicadores.map((i) => i.valor)),
+      versionReglas: 3,
+      puntuacion: promedio(indicadores.filter((i) => i.clave === "organizacion" || i.clave === "star").map((i) => i.valor)),
       indicadores, fortalezas, mejoras, recomendaciones, apartados
     };
   }
@@ -1185,6 +1632,11 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
   $("formulario-respuesta").addEventListener("submit", (evento) => {
     evento.preventDefault();
     if (!activa || activa.reloj.fase === "pensar") return;
+    if (dictando) {
+      detenerDictado();
+      notificar("Detuve el dictado. Revisa la transcripción y pulsa guardar otra vez.");
+      return;
+    }
     clearTimeout(guardadoId);
     pulso();
     const borrador = leerEditor();
@@ -1204,8 +1656,8 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     if (!respuestasIguales(borrador, previa)) {
       const intentos = [...(previa?.intentos || [])];
       if (previa) {
-        const { texto, star, fecha, analisis } = previa;
-        intentos.push({ texto, star, fecha, analisis });
+        const { texto, star, modalidad, fecha, analisis } = previa;
+        intentos.push({ texto, star, modalidad, fecha, analisis });
       }
       const nueva = { preguntaId: p.id, ...borrador, fecha: ahora(), analisis: analizar(p, borrador), intentos };
       s.respuestas = s.respuestas.filter((r) => r.preguntaId !== p.id);
@@ -1254,8 +1706,10 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     if (!persistir(finalizada)) { iniciarReloj(); return; }
     resultadoId = activa.id;
     activa = null;
-    navegar("resultados");
-    notificar("Práctica finalizada y guardada en Mis prácticas.");
+    mostrarCarga("Preparando tus resultados…", () => {
+      navegar("resultados");
+      notificar("Práctica finalizada y guardada en Mis prácticas.");
+    });
   });
 
   for (const id of ["guardar-pendiente", "guardar-salir"]) {
@@ -1403,9 +1857,16 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     const r = respuestaDe(s, p);
     const panel = elemento("details", "", "acordeon respuesta-detalle");
     panel.append(elemento("summary", `${indice + 1}. ${p.texto}`));
+    panel.append(boton("Reportar esta pregunta", () => abrirReporte(p, s), "boton boton--texto"));
     if (!r) {
       panel.append(elemento("p", "Sin respuesta guardada."));
       return panel;
+    }
+    panel.append(elemento("p", `Modalidad: ${r.modalidad === "oral" ? "oral con transcripción" : "escrita"}.`, "texto-secundario"));
+    if (r.ejemploId) {
+      const etiquetasEjemplo = { estudios: "Estudios y cursos", proyectos: "Proyectos", experiencias: "Experiencias laborales u otras actividades" };
+      const [categoria, indice = "0"] = r.ejemploId.split(":");
+      panel.append(elemento("p", `Ejemplo seleccionado: ${etiquetasEjemplo[categoria] || "Experiencia del perfil"} · Ejemplo ${Number(indice) + 1}.`, "texto-secundario"));
     }
     panel.append(elemento("p", r.texto, "respuesta-detalle__texto"),
       elemento("p", `Índice de estructura: ${r.analisis.puntuacion}/100`));
@@ -1445,7 +1906,9 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     texto("resultado-criterios",
       "La organización identifica señales escritas de contexto, objetivo, acción y resultado. " +
       "En preguntas personales y situacionales, STAR cuenta los apartados distintos con al menos tres palabras. " +
-      "Cada respuesta obtiene el promedio de sus indicadores.");
+      "La claridad y las señales de seguridad se estiman en el texto por su estructura, acciones directas y expresiones de duda. " +
+      "No se analiza el tono, la voz ni el estado emocional; en modalidad oral se revisa la transcripción. " +
+      "El índice general se calcula con organización y STAR.");
 
     const form = $("formulario-autoevaluacion-final");
     form.reset();
@@ -1615,6 +2078,17 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
     });
   }
 
+  function inicializarGlosario() {
+    const select = $("glosario-termino");
+    select.replaceChildren(new Option("Elige un término", ""));
+    for (const termino of Object.keys(GLOSARIO)) {
+      select.add(new Option(termino, termino));
+    }
+    select.addEventListener("change", () => {
+      texto("glosario-definicion", GLOSARIO[select.value] || "Selecciona un término del glosario.");
+    });
+  }
+
   // Preferencias de lectura y recuperación al recargar
   let escala = 100;
 
@@ -1639,12 +2113,18 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
 
   document.addEventListener("visibilitychange", () => {
     if (vista !== "simulacion" || !activa) return;
-    if (document.hidden) pausarYGuardar();
+    if (document.hidden) {
+      detenerDictado();
+      pausarYGuardar();
+    }
     else iniciarReloj();
   });
 
   window.addEventListener("pagehide", () => {
-    if (vista === "simulacion" && activa) pausarYGuardar();
+    if (vista === "simulacion" && activa) {
+      detenerDictado();
+      pausarYGuardar();
+    }
   });
 
   window.addEventListener("pageshow", iniciarReloj);
@@ -1659,6 +2139,7 @@ $("formulario-perfil").addEventListener("submit", (evento) => {
 
   aplicarEscala(escala, false);
   crearPestanas();
+  inicializarGlosario();
   mostrarPerfil();
   resumenConfiguracion();
   actualizarChecklist();
